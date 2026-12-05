@@ -15,6 +15,8 @@ one domain and one list used about 25 MB of memory in the measurement documented
 curl -fsSL https://lfr.email/install.sh | sudo sh
 ```
 
+[Get release notes by email](https://news.lfr.email/?source=readme) (double opt-in): click the confirmation link we email you to subscribe, and unsubscribe with one click in every email.
+
 ![lfr setup on a fresh server, lfr domain add printing the ten DNS records for example.com, then a first mailbox](docs/media/demo.gif)
 
 On the server it goes to `/usr/local/bin`. Without sudo it installs to `~/.local/bin`, which is enough
