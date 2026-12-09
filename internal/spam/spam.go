@@ -104,19 +104,26 @@ func (c *Classifier) loadWeights(ctx context.Context) map[string]float64 {
 	for k, v := range Prior {
 		w[k] = v
 	}
-	if s, _ := c.DB.Setting(ctx, "spam.weights", ""); s != "" {
-		var stored map[string]float64
-		if json.Unmarshal([]byte(s), &stored) == nil {
-			for k, v := range stored {
-				if _, known := Prior[k]; known && !math.IsNaN(v) && !math.IsInf(v, 0) {
-					// Correct older models before scoring. The next weight update persists the correction.
-					w[k] = constrainWeight(k, v)
-				}
-			}
-		}
+	for k, v := range c.StoredWeights(ctx) {
+		w[k] = constrainWeight(k, v)
 	}
 	c.weights = w
 	return w
+}
+
+// StoredWeights returns known learned weights as persisted, before scoring constraints.
+func (c *Classifier) StoredWeights(ctx context.Context) map[string]float64 {
+	s, _ := c.DB.Setting(ctx, "spam.weights", "")
+	var stored map[string]float64
+	if json.Unmarshal([]byte(s), &stored) != nil || stored == nil {
+		return map[string]float64{}
+	}
+	for k, v := range stored {
+		if _, known := Prior[k]; !known || math.IsNaN(v) || math.IsInf(v, 0) {
+			delete(stored, k)
+		}
+	}
+	return stored
 }
 
 // Weights returns the current weights.

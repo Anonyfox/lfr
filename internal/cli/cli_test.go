@@ -22,6 +22,7 @@ import (
 	"github.com/Anonyfox/lfr/internal/engine"
 	"github.com/Anonyfox/lfr/internal/project"
 	"github.com/Anonyfox/lfr/internal/skills"
+	"github.com/Anonyfox/lfr/internal/store"
 )
 
 func run(t *testing.T, env map[string]string, stdin string, args ...string) (int, string, string) {
@@ -395,5 +396,70 @@ func TestBackupCancellationReportsIncomplete(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(target, "BACKUP-COMPLETE")); !os.IsNotExist(err) {
 		t.Fatal("completion marker exists")
+	}
+}
+
+func TestMailSpamEffective(t *testing.T) {
+	dir, env := serve(t)
+	db, err := store.Open(t.Context(), filepath.Join(dir, engine.DBFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SetSetting(t.Context(), "spam.weights", `{"spf_pass":0.89}`); err != nil {
+		t.Fatal(err)
+	}
+	output := func(flags ...string) string {
+		t.Helper()
+		code, out, errs := run(t, env, "", append([]string{"mail", "spam"}, flags...)...)
+		if code != 0 {
+			t.Fatalf("%v: %d %s", flags, code, errs)
+		}
+		return out
+	}
+	var res struct {
+		Weights, Stored, Prior map[string]float64
+		Capped                 []string
+	}
+	if err := json.Unmarshal([]byte(output("--effective", "--json")), &res); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := res.Weights["spf_pass"]; !ok || v != 0 || res.Stored["spf_pass"] != 0.89 || res.Prior["spf_pass"] >= 0 || len(res.Capped) != 1 || res.Capped[0] != "spf_pass" {
+		t.Fatalf("effective result: %+v", res)
+	}
+	if out := output("--effective"); !regexp.MustCompile(`(?m)^spf_pass\s+0\.00\s+0\.89\s+\S+\s+capped$`).MatchString(out) {
+		t.Fatalf("missing capped row:\n%s", out)
+	}
+	var plain map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(output("--json")), &plain); err != nil || len(plain) != 2 || plain["stats"] == nil || plain["weights"] == nil {
+		t.Fatalf("plain result: %v, %v", plain, err)
+	}
+	if code, _, errs := run(t, env, "", "mail", "spam", "--effective", "--reset", "--yes"); code != 2 {
+		t.Fatalf("effective reset: exit %d %s", code, errs)
+	}
+}
+
+func TestMailSpamEffectiveOlderServer(t *testing.T) {
+	dir := socketDir(t)
+	listener, err := ctl.Listen(filepath.Join(dir, "lfr.sock"), 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &ctl.Server{Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	srv.Handle(api.OpSpamStats, func(context.Context, json.RawMessage) (any, error) {
+		return json.RawMessage(`{"stats":{},"weights":{"spf_pass":-0.3}}`), nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ctx, listener) }()
+	defer func() { cancel(); <-done }()
+	env := map[string]string{"LFR_DATA": dir}
+	code, out, errs := run(t, env, "", "mail", "spam", "--effective")
+	if code != 0 || !strings.Contains(out, "older") || !regexp.MustCompile(`spf_pass\s+-0\.30\s+-\s+-`).MatchString(out) {
+		t.Fatalf("text: %d %s%s", code, out, errs)
+	}
+	code, out, errs = run(t, env, "", "mail", "spam", "--effective", "--json")
+	if code != 0 || !json.Valid([]byte(out)) || !strings.Contains(errs, "older") {
+		t.Fatalf("json: %d %s%s", code, out, errs)
 	}
 }

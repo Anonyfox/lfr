@@ -94,7 +94,7 @@ Existing pause origins are classified automatically on upgrade; new pauses recor
 New servers start with rules (authentication, blocklists, header and link anomalies, reputation).
 Moving messages teaches the filter: `lfr mail mv <id> spam` for missed spam, `lfr mail mv <id> inbox` for
 good mail in junk; replies count as good mail. After 20 of each, Bayes joins in. `lfr mail spam` shows
-what it learned.
+what it learned. Run `lfr mail spam --effective` to compare scoring, stored and prior weights and see which weights are capped.
 
 Spamhaus refuses queries from large public resolvers. If the server's resolver is one of them, register
 for a free Spamhaus DQS key and set `lfr config spam.dnsbl <key>.zen.dq.spamhaus.net,bl.spamcop.net`.

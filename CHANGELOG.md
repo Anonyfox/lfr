@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `lfr mail spam --effective` shows scoring weights alongside stored and prior values and marks capped weights.
+
 ## 0.2.11 (2026-11-25)
 
 - Spam training can no longer turn passing SPF, DKIM alignment or DMARC into spam evidence. Their

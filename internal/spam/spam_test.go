@@ -252,3 +252,17 @@ func TestLoadFlippedAuthWeights(t *testing.T) {
 		t.Errorf("loaded spf_fail weight %g, want 3", w["spf_fail"])
 	}
 }
+
+func TestStoredWeights(t *testing.T) {
+	c := newClassifier(t)
+	ctx := t.Context()
+	if err := c.DB.SetSetting(ctx, "spam.weights", `{"spf_pass":0.89,"unknown":7}`); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Weights(ctx)["spf_pass"]; got != 0 {
+		t.Fatalf("effective spf_pass = %g", got)
+	}
+	if got := c.StoredWeights(ctx); len(got) != 1 || got["spf_pass"] != 0.89 {
+		t.Fatalf("stored = %v", got)
+	}
+}

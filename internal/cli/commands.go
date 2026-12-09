@@ -91,7 +91,7 @@ server through it, so every command works from a laptop. The ssh user needs acce
 		{path: "mail mv", args: "<id>... <folder>", summary: "Move messages; into or out of junk teaches the spam filter", run: runMailMove},
 		{path: "mail flag", args: "<id>... <flag>", summary: "Set or clear a flag: seen, unseen, flagged, unflagged, answered", run: runMailFlag},
 		{path: "mail rm", args: "<id>...", summary: "Move messages to trash (from trash: delete for good)", run: runMailDelete, flags: []flag{{name: "purge", usage: "delete for good right away"}}},
-		{path: "mail spam", summary: "What the spam filter learned; --reset forgets it", run: runMailSpam, flags: []flag{{name: "reset", usage: "forget everything the filter learned"}, {name: "yes", usage: "confirm --reset"}}},
+		{path: "mail spam", summary: "What the spam filter learned; --reset forgets it", run: runMailSpam, flags: []flag{{name: "effective", usage: "show effective (scoring) weights next to stored and prior values, marking capped ones"}, {name: "reset", usage: "forget everything the filter learned"}, {name: "yes", usage: "confirm --reset"}}},
 		{path: "relay", args: "[url|off]", summary: "Show, set or turn off the relay for outgoing mail", run: runRelay,
 			details: `Without an argument shows how mail leaves this server and the webhook URLs for the relay's bounce
 and complaint notifications. A URL sets the relay and tests the login: smtps://user@host:port (TLS)

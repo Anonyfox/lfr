@@ -353,6 +353,9 @@ func savedName(name string, msgID int64, idx int) string {
 
 func runMailSpam(c *call) error {
 	if c.has("reset") {
+		if c.has("effective") {
+			return usage("choose either --effective or --reset")
+		}
 		return runSpamReset(c)
 	}
 	return runSpamStats(c)

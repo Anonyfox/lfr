@@ -20,6 +20,7 @@ import (
 	"github.com/Anonyfox/lfr/internal/mailbox"
 	"github.com/Anonyfox/lfr/internal/msg"
 	"github.com/Anonyfox/lfr/internal/outbound"
+	"github.com/Anonyfox/lfr/internal/spam"
 	"github.com/Anonyfox/lfr/internal/store"
 )
 
@@ -537,7 +538,8 @@ func (e *Engine) register() {
 	}))
 	h(api.OpQueueDrop, op(func(ctx context.Context, a api.ID) (any, error) { return nil, e.Queue.Drop(ctx, a.ID) }))
 	h(api.OpSpamStats, op(func(ctx context.Context, _ struct{}) (any, error) {
-		return map[string]any{"stats": e.Spam.Stats(ctx), "weights": e.Spam.Weights(ctx)}, nil
+		return map[string]any{"stats": e.Spam.Stats(ctx), "weights": e.Spam.Weights(ctx),
+			"stored": e.Spam.StoredWeights(ctx), "prior": spam.Prior}, nil
 	}))
 	h(api.OpSpamReset, op(func(ctx context.Context, _ struct{}) (any, error) { return nil, e.Spam.Reset(ctx) }))
 	h(api.OpReports, op(func(ctx context.Context, a api.Reports) (any, error) { return e.reports(ctx, a) }))

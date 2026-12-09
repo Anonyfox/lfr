@@ -132,19 +132,59 @@ func runQueueDrop(c *call) error {
 }
 
 func runSpamStats(c *call) error {
-	var res struct {
+	type basic struct {
 		Stats   map[string]any     `json:"stats"`
 		Weights map[string]float64 `json:"weights"`
+	}
+	var res struct {
+		basic
+		Stored map[string]float64 `json:"stored"`
+		Prior  map[string]float64 `json:"prior"`
+		Capped []string           `json:"capped"`
 	}
 	if err := c.do(api.OpSpamStats, nil, &res); err != nil {
 		return err
 	}
-	return c.result(res, func() {
+	var result any = res.basic
+	var rows [][]string
+	const older = "This server is older and cannot report stored weights."
+	if c.has("effective") {
+		result = &res
+		res.Capped = []string{}
+		for _, k := range sortedKeys(res.Weights) {
+			stored, prior, marker := "-", "-", ""
+			if v, ok := res.Stored[k]; ok {
+				stored = fmt.Sprintf("%.2f", v)
+				// The server constrains stored values on load; any difference is a cap in effect.
+				if v != res.Weights[k] {
+					marker = "capped"
+					res.Capped = append(res.Capped, k)
+				}
+			}
+			if v, ok := res.Prior[k]; ok {
+				prior = fmt.Sprintf("%.2f", v)
+			}
+			rows = append(rows, []string{k, fmt.Sprintf("%.2f", res.Weights[k]), stored, prior, marker})
+		}
+		if res.Prior == nil && c.json {
+			fmt.Fprintln(c.env.Stderr, older)
+		}
+	}
+	return c.result(result, func() {
 		kv(c.env.Stdout, "trained spam", fmt.Sprint(res.Stats["trained_spam"]), "trained ham", fmt.Sprint(res.Stats["trained_ham"]),
 			"bayes active", fmt.Sprint(res.Stats["bayes_active"]), "tokens", fmt.Sprint(res.Stats["tokens"]), "reputation keys", fmt.Sprint(res.Stats["reputation_keys"]))
-		c.printf("\nweights:\n")
-		for _, k := range sortedKeys(res.Weights) {
-			c.printf("  %-18s %6.2f\n", k, res.Weights[k])
+		if c.has("effective") {
+			table(c.env.Stdout, []string{"key", "effective", "stored", "prior", ""}, rows)
+			if res.Prior == nil {
+				c.printf("%s\n", older)
+			} else {
+				c.printf("%d weights capped; stored values are rewritten on the next training step\n", len(res.Capped))
+			}
+		} else {
+			c.printf("\nweights:\n")
+			for _, k := range sortedKeys(res.Weights) {
+				c.printf("  %-18s %6.2f\n", k, res.Weights[k])
+			}
 		}
 		c.next("teach it: lfr mail mv <id> spam for missed spam, lfr mail mv <id> inbox for wrongly junked mail")
 	})
