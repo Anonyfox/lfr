@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.12 (2026-12-15)
 
 - `lfr mail spam --effective` shows scoring weights alongside stored and prior values and marks capped weights.
 
