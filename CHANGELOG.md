@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.13 (2026-12-31)
 
 - Web signup limits and consent records now use visitor IPs behind trusted reverse proxies.
   `web.trusted_proxies` defaults to loopback plus Cloudflare edges. [Configure your proxy](docs/operations.md#http-client-addresses-behind-a-reverse-proxy)
