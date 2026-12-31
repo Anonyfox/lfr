@@ -33,20 +33,34 @@ against the server: lfr starts `lfr proxy` over ssh and reuses the connection fo
 
 Signup limits and signup and confirmation records use the visitor's IP. By default,
 `web.trusted_proxies` is `127.0.0.0/8,::1` (loopback). The default also trusts lfr's built-in
-Cloudflare edge ranges so direct Cloudflare connections keep working.
+Cloudflare edge ranges so direct Cloudflare connections keep working. With Caddy on the same
+server, no lfr configuration is needed.
 
-For **Cloudflare → Caddy → lfr**, Caddy can terminate TLS and forward the site to
-`127.0.0.1:8080` with lfr listening there (`lfr serve --http 127.0.0.1:8080 --https off`).
-Keep the original host. If Caddy is the only proxy connecting to lfr, narrow trust to its address
-with `lfr config set web.trusted_proxies 127.0.0.1`.
+For **Cloudflare → Caddy → lfr**, keep the original host and limit which connections may supply
+`CF-Connecting-IP`. Caddy forwards most incoming headers by default, so a visitor reaching
+Caddy directly could otherwise supply a false address. Replace the Cloudflare ranges below with
+the current [published ranges](https://www.cloudflare.com/ips/) when they change.
 
-**Strip or overwrite `CF-Connecting-IP` at Caddy unless the connection to Caddy comes from a
-[trusted Cloudflare edge](https://www.cloudflare.com/ips/).** [Caddy forwards most incoming
-headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) by default,
-so a visitor reaching Caddy directly could supply a false address. For example, restrict the
-site to Cloudflare edges at the firewall and pass their `CF-Connecting-IP` through. If you also
-allow direct traffic, remove that header on those requests with `header_up -CF-Connecting-IP`
-and have Caddy set `X-Forwarded-For` from the connection address.
+The example starts lfr with `lfr serve --http 127.0.0.1:8080 --https off` and trusts only Caddy:
+
+```sh
+lfr config web.trusted_proxies '127.0.0.1,::1'
+```
+
+```caddyfile
+news.example.com {
+	@cloudflare remote_ip 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+	handle @cloudflare {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8080 {
+			header_up -CF-Connecting-IP
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+}
+```
 
 lfr ignores both headers from untrusted peers. For trusted peers, `CF-Connecting-IP` takes
 priority. If absent, lfr walks `X-Forwarded-For` from right to left until the first untrusted IP,
@@ -57,9 +71,9 @@ Changes apply immediately. An explicit comma-separated list of IPs or CIDRs repl
 default trust, including Cloudflare, even if you enter the loopback list shown above.
 
 ```sh
-lfr config set web.trusted_proxies '127.0.0.1,::1,10.0.0.0/28'
-lfr config set web.trusted_proxies ''       # ignore forwarding headers
-lfr config set web.trusted_proxies default  # restore loopback and Cloudflare
+lfr config web.trusted_proxies '127.0.0.1,::1,10.0.0.0/28'
+lfr config web.trusted_proxies none   # ignore forwarding headers
+lfr config web.trusted_proxies ''     # restore loopback and Cloudflare
 ```
 
 ## DNS

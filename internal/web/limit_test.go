@@ -71,10 +71,10 @@ func TestTrustedProxyChanges(t *testing.T) {
 	check("10.1.2.3", "192.0.2.1")
 	set("127.0.0.0/8,::1")
 	check("104.16.1.1", "104.16.1.1")
-	set("")
+	set("none")
 	check("127.0.0.1", "127.0.0.1")
 	check("104.16.1.1", "104.16.1.1")
-	set("default")
+	set("")
 	check("104.16.1.1", "2001:db8::1")
 	check("127.0.0.1", "2001:db8::1")
 }

@@ -109,7 +109,7 @@ var Keys = []Key{
 	{Name: "spam.dnsbl", Default: "zen.spamhaus.org,bl.spamcop.net,psbl.surriel.com", Help: "DNS blocklists for connecting IPs, comma separated. Spamhaus needs a DQS key when your resolver is a large public one (use <key>.zen.dq.spamhaus.net)."},
 	{Name: "spam.junk", Default: "0.6", Check: isFraction, Help: "Spam probability from which mail goes to junk."},
 	{Name: "spam.reject", Default: "0.98", Check: isFraction, Help: "Spam probability from which mail is refused during SMTP."},
-	{Name: "web.trusted_proxies", Default: defaultProxies, Check: checkProxies, Help: "Comma-separated proxy IPs or CIDRs trusted for CF-Connecting-IP and X-Forwarded-For. The default also trusts direct Cloudflare edges. A list replaces both. Use an empty value for none or default to reset."},
+	{Name: "web.trusted_proxies", Default: defaultProxies, Check: checkProxies, Help: "Comma-separated proxy IPs or CIDRs trusted for CF-Connecting-IP and X-Forwarded-For. The default also trusts direct Cloudflare edges. A list replaces both. Use none to trust no proxies. An empty value restores the default."},
 	{Name: "web.signup_per_ip", Default: "10", Check: isInt(1, 100000), Help: "Signups accepted per IP address per hour."},
 	{Name: "web.confirm_per_list", Default: "200", Check: isInt(1, 1000000), Help: "Confirmation mails per list per hour; protects against list bombing."},
 	{Name: "retention.trash_days", Default: "30", Check: isInt(1, 3650), Help: "Days before trash is purged."},
@@ -179,6 +179,9 @@ func parseProxies(value string) ([]*net.IPNet, error) {
 }
 
 func checkProxies(value string) error {
+	if value == "none" {
+		return nil
+	}
 	_, err := parseProxies(value)
 	return err
 }
@@ -194,6 +197,9 @@ func (c Config) TrustedProxies(ctx context.Context) ([]*net.IPNet, bool) {
 	if useDefault {
 		value = defaultProxies
 	}
+	if value == "none" {
+		return nil, false
+	}
 	networks, err := parseProxies(value)
 	if err != nil {
 		return nil, false
@@ -201,19 +207,14 @@ func (c Config) TrustedProxies(ctx context.Context) ([]*net.IPNet, bool) {
 	return networks, useDefault
 }
 
-// Set validates and stores a setting. For trusted proxies an empty list
-// disables forwarding, so only the explicit word "default" resets it.
+// Set validates and stores a setting; an empty value restores the default.
 func (c Config) Set(ctx context.Context, name, value string) error {
 	k, ok := Lookup(name)
 	if !ok {
 		return fmt.Errorf("unknown setting %q", name)
 	}
 	value = strings.TrimSpace(value)
-	reset := value == ""
-	if name == "web.trusted_proxies" {
-		reset = value == "default"
-	}
-	if reset {
+	if value == "" {
 		return c.DB.DeleteSetting(ctx, prefix+name)
 	}
 	if k.Check != nil {
