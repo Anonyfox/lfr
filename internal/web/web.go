@@ -373,7 +373,7 @@ func (s *Server) subscribe(w http.ResponseWriter, r *http.Request, l *lists.List
 		}
 		email, honeypot, ts, source = r.PostForm.Get("email"), r.PostForm.Get("website"), r.PostForm.Get("ts"), r.PostForm.Get("source")
 	}
-	ip := clientIP(r)
+	ip := s.clientIP(r)
 	now := s.Now()
 	perIP := s.Config.Int(ctx, "web.signup_per_ip")
 	if !s.limits.allow("signup:"+ip, perIP, time.Hour, now) || !s.limits.allow("signup-net:"+network(ip), 3*perIP, time.Hour, now) {
@@ -473,7 +473,7 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request, tok string) {
 		return
 	}
 	was := m.Status
-	if m, err = s.Lists.Confirm(ctx, m.ID, clientIP(r)); err != nil {
+	if m, err = s.Lists.Confirm(ctx, m.ID, s.clientIP(r)); err != nil {
 		s.message(w, l, 410, "invalid", "", "", "")
 		return
 	}

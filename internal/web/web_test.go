@@ -329,14 +329,15 @@ func TestTemplateOverrideAndAssets(t *testing.T) {
 }
 
 func TestClientIP(t *testing.T) {
+	s := setup(t).srv
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "104.16.1.1:443"
 	r.Header.Set("CF-Connecting-IP", "203.0.113.9")
-	if clientIP(r) != "203.0.113.9" {
+	if s.clientIP(r) != "203.0.113.9" {
 		t.Fatal("cloudflare header ignored")
 	}
 	r.RemoteAddr = "198.51.100.1:443"
-	if clientIP(r) != "198.51.100.1" {
+	if s.clientIP(r) != "198.51.100.1" {
 		t.Fatal("spoofed header trusted")
 	}
 	_ = http.StatusOK

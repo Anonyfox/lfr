@@ -109,6 +109,7 @@ var Keys = []Key{
 	{Name: "spam.dnsbl", Default: "zen.spamhaus.org,bl.spamcop.net,psbl.surriel.com", Help: "DNS blocklists for connecting IPs, comma separated. Spamhaus needs a DQS key when your resolver is a large public one (use <key>.zen.dq.spamhaus.net)."},
 	{Name: "spam.junk", Default: "0.6", Check: isFraction, Help: "Spam probability from which mail goes to junk."},
 	{Name: "spam.reject", Default: "0.98", Check: isFraction, Help: "Spam probability from which mail is refused during SMTP."},
+	{Name: "web.trusted_proxies", Default: defaultProxies, Check: checkProxies, Help: "Comma-separated proxy IPs or CIDRs trusted for CF-Connecting-IP and X-Forwarded-For. The default also trusts direct Cloudflare edges. A list replaces both. Use an empty value for none or default to reset."},
 	{Name: "web.signup_per_ip", Default: "10", Check: isInt(1, 100000), Help: "Signups accepted per IP address per hour."},
 	{Name: "web.confirm_per_list", Default: "200", Check: isInt(1, 1000000), Help: "Confirmation mails per list per hour; protects against list bombing."},
 	{Name: "retention.trash_days", Default: "30", Check: isInt(1, 3650), Help: "Days before trash is purged."},
@@ -151,14 +152,68 @@ func (c Config) Get(ctx context.Context, name string) (string, error) {
 	return c.DB.Setting(ctx, prefix+name, k.Default)
 }
 
-// Set validates and stores a setting; an empty value restores the default.
+const defaultProxies = "127.0.0.0/8,::1"
+
+func parseProxies(value string) ([]*net.IPNet, error) {
+	var networks []*net.IPNet
+	if value == "" {
+		return nil, nil
+	}
+	for entry := range strings.SplitSeq(value, ",") {
+		entry = strings.TrimSpace(entry)
+		if ip := net.ParseIP(entry); ip != nil {
+			if v4 := ip.To4(); v4 != nil {
+				ip = v4
+			}
+			bits := len(ip) * 8
+			networks = append(networks, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
+			continue
+		}
+		_, network, err := net.ParseCIDR(entry)
+		if err != nil {
+			return nil, fmt.Errorf("expected a comma-separated list of IPs or CIDRs, got invalid entry %q", entry)
+		}
+		networks = append(networks, network)
+	}
+	return networks, nil
+}
+
+func checkProxies(value string) error {
+	_, err := parseProxies(value)
+	return err
+}
+
+// TrustedProxies reports the configured networks and whether to include
+// Cloudflare edges. An explicit loopback list must be able to exclude them.
+func (c Config) TrustedProxies(ctx context.Context) ([]*net.IPNet, bool) {
+	value, err := c.DB.Setting(ctx, prefix+"web.trusted_proxies", "default")
+	if err != nil {
+		return nil, false
+	}
+	useDefault := value == "default"
+	if useDefault {
+		value = defaultProxies
+	}
+	networks, err := parseProxies(value)
+	if err != nil {
+		return nil, false
+	}
+	return networks, useDefault
+}
+
+// Set validates and stores a setting. For trusted proxies an empty list
+// disables forwarding, so only the explicit word "default" resets it.
 func (c Config) Set(ctx context.Context, name, value string) error {
 	k, ok := Lookup(name)
 	if !ok {
 		return fmt.Errorf("unknown setting %q", name)
 	}
 	value = strings.TrimSpace(value)
-	if value == "" {
+	reset := value == ""
+	if name == "web.trusted_proxies" {
+		reset = value == "default"
+	}
+	if reset {
 		return c.DB.DeleteSetting(ctx, prefix+name)
 	}
 	if k.Check != nil {

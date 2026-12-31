@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Web signup limits and consent records now use visitor IPs behind trusted reverse proxies.
+  `web.trusted_proxies` defaults to loopback plus Cloudflare edges. [Configure your proxy](docs/operations.md#http-client-addresses-behind-a-reverse-proxy)
+  to strip untrusted `CF-Connecting-IP` headers.
+
 ## 0.2.12 (2026-12-15)
 
 - `lfr mail spam --effective` shows scoring weights alongside stored and prior values and marks capped weights.

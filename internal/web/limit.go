@@ -43,7 +43,6 @@ func (l *limiter) allow(key string, max int, period time.Duration, now time.Time
 }
 
 // cloudflare are Cloudflare's published edge ranges (cloudflare.com/ips).
-// Only requests from them may name the client with CF-Connecting-IP.
 var cloudflare = func() []*net.IPNet {
 	var out []*net.IPNet
 	for _, c := range []string{
@@ -67,22 +66,61 @@ func fromCloudflare(ip net.IP) bool {
 	return false
 }
 
-// clientIP is the visitor's address, through the Cloudflare proxy when present.
-func clientIP(r *http.Request) string {
+func (s *Server) clientIP(r *http.Request) string {
+	networks, includeCloudflare := s.Config.TrustedProxies(r.Context())
+	return clientIP(r, func(ip net.IP) bool {
+		for _, network := range networks {
+			if network.Contains(ip) {
+				return true
+			}
+		}
+		return includeCloudflare && fromCloudflare(ip)
+	})
+}
+
+func clientIP(r *http.Request, trusted func(net.IP) bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	ip := net.ParseIP(host)
-	if ip != nil && fromCloudflare(ip) {
-		if cf := net.ParseIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); cf != nil {
-			return cf.String()
-		}
-	}
-	if ip == nil {
+	peer := net.ParseIP(host)
+	if peer == nil {
 		return host
 	}
-	return ip.String()
+	if !trusted(peer) {
+		return peer.String()
+	}
+	if values := r.Header.Values("CF-Connecting-IP"); len(values) > 0 {
+		if len(values) == 1 {
+			if ip := net.ParseIP(strings.Trim(values[0], " \t")); ip != nil {
+				return ip.String()
+			}
+		}
+		return peer.String()
+	}
+
+	// Walk only the trusted suffix, including across repeated header lines.
+	// Anything left of the first untrusted hop is controlled by that hop.
+	client := peer
+	lines := r.Header.Values("X-Forwarded-For")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := lines[i]
+		for {
+			comma := strings.LastIndexByte(line, ',')
+			client = net.ParseIP(strings.Trim(line[comma+1:], " \t"))
+			if client == nil {
+				return peer.String()
+			}
+			if !trusted(client) {
+				return client.String()
+			}
+			if comma < 0 {
+				break
+			}
+			line = line[:comma]
+		}
+	}
+	return client.String()
 }
 
 // FromCloudflare reports whether a remote address ("ip:port") is a Cloudflare edge.

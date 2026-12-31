@@ -29,6 +29,39 @@ and one list.
 member of the `lfr` group, `LFR_REMOTE=user@server lfr <command>` (or `--remote`) runs every command
 against the server: lfr starts `lfr proxy` over ssh and reuses the connection for a minute.
 
+## HTTP client addresses behind a reverse proxy
+
+Signup limits and signup and confirmation records use the visitor's IP. By default,
+`web.trusted_proxies` is `127.0.0.0/8,::1` (loopback). The default also trusts lfr's built-in
+Cloudflare edge ranges so direct Cloudflare connections keep working.
+
+For **Cloudflare → Caddy → lfr**, Caddy can terminate TLS and forward the site to
+`127.0.0.1:8080` with lfr listening there (`lfr serve --http 127.0.0.1:8080 --https off`).
+Keep the original host. If Caddy is the only proxy connecting to lfr, narrow trust to its address
+with `lfr config set web.trusted_proxies 127.0.0.1`.
+
+**Strip or overwrite `CF-Connecting-IP` at Caddy unless the connection to Caddy comes from a
+[trusted Cloudflare edge](https://www.cloudflare.com/ips/).** [Caddy forwards most incoming
+headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) by default,
+so a visitor reaching Caddy directly could supply a false address. For example, restrict the
+site to Cloudflare edges at the firewall and pass their `CF-Connecting-IP` through. If you also
+allow direct traffic, remove that header on those requests with `header_up -CF-Connecting-IP`
+and have Caddy set `X-Forwarded-For` from the connection address.
+
+lfr ignores both headers from untrusted peers. For trusted peers, `CF-Connecting-IP` takes
+priority. If absent, lfr walks `X-Forwarded-For` from right to left until the first untrusted IP,
+or uses the leftmost IP if all are trusted. Missing headers or an invalid address encountered
+during this lookup give the peer's IP.
+
+Changes apply immediately. An explicit comma-separated list of IPs or CIDRs replaces **all**
+default trust, including Cloudflare, even if you enter the loopback list shown above.
+
+```sh
+lfr config set web.trusted_proxies '127.0.0.1,::1,10.0.0.0/28'
+lfr config set web.trusted_proxies ''       # ignore forwarding headers
+lfr config set web.trusted_proxies default  # restore loopback and Cloudflare
+```
+
 ## DNS
 
 `lfr domain add example.com` prints every record: A and SPF for the mail host when it lives under the

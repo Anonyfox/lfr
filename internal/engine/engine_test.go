@@ -1032,3 +1032,46 @@ func TestSignupSources(t *testing.T) {
 		t.Fatalf("other list: %+v", stats)
 	}
 }
+
+func TestSignupBehindProxy(t *testing.T) {
+	h := start(t)
+	h.call(t, api.OpDomainAdd, api.Name{Name: "example.com"}, nil)
+	h.call(t, api.OpListAdd, api.ListSet{Slug: "news", ListFields: api.ListFields{Name: strPtr("News"), From: strPtr("news@example.com"), Host: strPtr("news.example.com")}}, nil)
+	if err := h.e.Config.Set(t.Context(), "web.signup_per_ip", "1"); err != nil {
+		t.Fatal(err)
+	}
+	post := func(target, email, ip string, want int) {
+		req := httptest.NewRequest("POST", target, strings.NewReader(url.Values{"email": {email}}.Encode()))
+		req.RemoteAddr = "127.0.0.1:5555"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("CF-Connecting-IP", ip)
+		rec := httptest.NewRecorder()
+		h.e.Web.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("POST from %s: got %d, want %d", ip, rec.Code, want)
+		}
+	}
+	const signup = "https://news.example.com/subscribe"
+	post(signup, "one@mail.org", "192.0.2.1", 200)
+	var ip string
+	if err := h.e.DB.R.QueryRowContext(t.Context(), "SELECT signup_ip FROM members").Scan(&ip); err != nil {
+		t.Fatal(err)
+	}
+	if ip != "192.0.2.1" {
+		t.Errorf("signup_ip = %s, want 192.0.2.1", ip)
+	}
+	confirm := h.sink.wait(t, "one@mail.org", 1)[0]
+	link := linkRE.FindString(string(msg.Parse(confirm.raw).Text))
+	if link == "" {
+		t.Fatal("missing confirmation link")
+	}
+	post(link, "", "2001:db8::1", 200)
+	if err := h.e.DB.R.QueryRowContext(t.Context(), "SELECT confirm_ip FROM members").Scan(&ip); err != nil {
+		t.Fatal(err)
+	}
+	if ip != "2001:db8::1" {
+		t.Errorf("confirm_ip = %s, want 2001:db8::1", ip)
+	}
+	post(signup, "two@mail.org", "192.0.2.2", 200)
+	post(signup, "three@mail.org", "192.0.2.1", 429)
+}

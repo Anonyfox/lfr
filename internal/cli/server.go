@@ -169,6 +169,9 @@ type silentErr struct{}
 func (silentErr) Error() string { return "" }
 
 func runConfig(c *call) error {
+	if len(c.args) == 3 && c.args[0] == "set" {
+		c.args = c.args[1:]
+	}
 	switch len(c.args) {
 	case 0:
 		var all []config.Entry
